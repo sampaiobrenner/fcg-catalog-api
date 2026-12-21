@@ -17,4 +17,15 @@ public class ReadinessTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task Metrics_DeveContarErrosTratados_ComStatusCodeERota()
+    {
+        var client = _factory.CreateAnonymousClient();
+        await client.GetAsync($"/api/v1/games/{Guid.CreateVersion7()}");
+
+        var metrics = await client.GetStringAsync("/metrics");
+
+        metrics.Should().MatchRegex("http_requests_received_total\\{code=\"404\".*endpoint=\"/api/v1/games/\\{id:guid\\}\"");
+    }
 }

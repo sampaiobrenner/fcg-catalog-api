@@ -45,4 +45,7 @@
   <data name="PagamentoRecusadoSemMotivo" xml:space="preserve">
     <value>Pagamento recusado.</value>
   </data>
+  <data name="NotaInvalida" xml:space="preserve">
+    <value>A nota deve estar entre {0} e {1}.</value>
+  </data>
 </root>

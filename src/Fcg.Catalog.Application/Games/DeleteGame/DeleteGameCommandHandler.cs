@@ -1,3 +1,4 @@
+using Fcg.Catalog.Application._Shared.Caching;
 using Fcg.Catalog.Application._Shared.Contexts;
 using Fcg.Catalog.Application._Shared.Exceptions;
 using Fcg.Catalog.Application.Properties;
@@ -10,11 +11,13 @@ internal sealed class DeleteGameCommandHandler : IRequestHandler<DeleteGameComma
 {
     private readonly IGameRepository _games;
     private readonly ICatalogDbContext _context;
+    private readonly ICatalogCache _cache;
 
-    public DeleteGameCommandHandler(IGameRepository games, ICatalogDbContext context)
+    public DeleteGameCommandHandler(IGameRepository games, ICatalogDbContext context, ICatalogCache cache)
     {
         _games = games;
         _context = context;
+        _cache = cache;
     }
 
     public async Task Handle(DeleteGameCommand request, CancellationToken cancellationToken)
@@ -24,5 +27,6 @@ internal sealed class DeleteGameCommandHandler : IRequestHandler<DeleteGameComma
 
         game.Deactivate();
         await _context.SaveChangesAsync(cancellationToken);
+        await _cache.InvalidateAsync(cancellationToken);
     }
 }

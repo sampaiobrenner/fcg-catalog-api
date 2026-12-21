@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Fcg.Catalog.Application._Shared.Caching;
 using Fcg.Catalog.Application._Shared.ReadQueries;
 using MediatR;
 
@@ -6,11 +8,19 @@ namespace Fcg.Catalog.Application.Games.SearchGames;
 internal sealed class SearchGamesQueryHandler : IRequestHandler<SearchGamesQuery, IReadOnlyCollection<GameCatalogItemResponse>>
 {
     private readonly IGameReadQueries _readQueries;
+    private readonly ICatalogCache _cache;
 
-    public SearchGamesQueryHandler(IGameReadQueries readQueries) => _readQueries = readQueries;
+    public SearchGamesQueryHandler(IGameReadQueries readQueries, ICatalogCache cache)
+    {
+        _readQueries = readQueries;
+        _cache = cache;
+    }
 
     public Task<IReadOnlyCollection<GameCatalogItemResponse>> Handle(SearchGamesQuery request, CancellationToken cancellationToken)
-        => _readQueries.SearchCatalogAsync(Normalize(request), cancellationToken);
+    {
+        var query = Normalize(request);
+        return _cache.GetOrCreateAsync($"search:{JsonSerializer.Serialize(query)}", token => _readQueries.SearchCatalogAsync(query, token), cancellationToken);
+    }
 
     private static SearchGamesQuery Normalize(SearchGamesQuery query) => query with
     {

@@ -15,7 +15,7 @@ public class GetGameByIdQueryHandlerTests
         context.Add(game.PersistenceModel);
         await context.SaveChangesAsync();
 
-        var response = await new GetGameByIdQueryHandler(context).Handle(new GetGameByIdQuery(game.Id()), CancellationToken.None);
+        var response = await new GetGameByIdQueryHandler(context, new FakeCatalogCache()).Handle(new GetGameByIdQuery(game.Id()), CancellationToken.None);
 
         response.Id.Should().Be(game.Id());
         response.Title.Should().Be("Hades");
@@ -28,7 +28,7 @@ public class GetGameByIdQueryHandlerTests
     {
         await using var context = InMemoryCatalogDbContext.Create();
 
-        var act = () => new GetGameByIdQueryHandler(context).Handle(new GetGameByIdQuery(Guid.CreateVersion7()), CancellationToken.None);
+        var act = () => new GetGameByIdQueryHandler(context, new FakeCatalogCache()).Handle(new GetGameByIdQuery(Guid.CreateVersion7()), CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>();
     }

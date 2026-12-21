@@ -1,5 +1,6 @@
 using Fcg.Catalog.Application._Shared.ReadQueries;
 using Fcg.Catalog.Application.Games.SearchGames;
+using Fcg.Catalog.UnitTests._Fixtures;
 using Moq;
 
 namespace Fcg.Catalog.UnitTests.Application.Games.SearchGames;
@@ -17,7 +18,7 @@ public class SearchGamesQueryHandlerTests
             .Callback<SearchGamesQuery, CancellationToken>((query, _) => captured = query)
             .ReturnsAsync([]);
 
-        await new SearchGamesQueryHandler(_readQueries.Object).Handle(new SearchGamesQuery(" ", " RPG ", Page: 0, PageSize: 500), CancellationToken.None);
+        await new SearchGamesQueryHandler(_readQueries.Object, new FakeCatalogCache()).Handle(new SearchGamesQuery(" ", " RPG ", Page: 0, PageSize: 500), CancellationToken.None);
 
         captured.Should().NotBeNull();
         captured!.Title.Should().BeNull();
@@ -34,9 +35,22 @@ public class SearchGamesQueryHandlerTests
             .Setup(r => r.SearchCatalogAsync(It.IsAny<SearchGamesQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([item]);
 
-        var result = await new SearchGamesQueryHandler(_readQueries.Object).Handle(new SearchGamesQuery(), CancellationToken.None);
+        var result = await new SearchGamesQueryHandler(_readQueries.Object, new FakeCatalogCache()).Handle(new SearchGamesQuery(), CancellationToken.None);
 
         result.Should().ContainSingle().Which.Should().Be(item);
+    }
+
+    [Fact]
+    public async Task Handle_DeveUsarCache_QuandoFiltrosEquivalentes()
+    {
+        _readQueries.Setup(r => r.SearchCatalogAsync(It.IsAny<SearchGamesQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var sut = new SearchGamesQueryHandler(_readQueries.Object, new FakeCatalogCache());
+
+        await sut.Handle(new SearchGamesQuery(Genre: "RPG"), CancellationToken.None);
+        await sut.Handle(new SearchGamesQuery(Genre: " RPG ", Page: 0), CancellationToken.None);
+        await sut.Handle(new SearchGamesQuery(Genre: "Puzzle"), CancellationToken.None);
+
+        _readQueries.Verify(r => r.SearchCatalogAsync(It.IsAny<SearchGamesQuery>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]

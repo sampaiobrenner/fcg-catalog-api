@@ -1,3 +1,4 @@
+using Fcg.Catalog.Application._Shared.Caching;
 using Fcg.Catalog.Application._Shared.Contexts;
 using Fcg.Catalog.Application._Shared.Exceptions;
 using Fcg.Catalog.Application._Shared.Parsers;
@@ -14,17 +15,20 @@ internal sealed class CreatePromotionCommandHandler : IRequestHandler<CreateProm
     private readonly IGameRepository _games;
     private readonly ICatalogDbContext _context;
     private readonly IParser<Promotion, PromotionResponse> _parser;
+    private readonly ICatalogCache _cache;
 
     public CreatePromotionCommandHandler(
         IPromotionRepository promotions,
         IGameRepository games,
         ICatalogDbContext context,
-        IParser<Promotion, PromotionResponse> parser)
+        IParser<Promotion, PromotionResponse> parser,
+        ICatalogCache cache)
     {
         _promotions = promotions;
         _games = games;
         _context = context;
         _parser = parser;
+        _cache = cache;
     }
 
     public async Task<PromotionResponse> Handle(CreatePromotionCommand request, CancellationToken cancellationToken)
@@ -40,6 +44,7 @@ internal sealed class CreatePromotionCommandHandler : IRequestHandler<CreateProm
 
         await _promotions.AddAsync(promotion, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+        await _cache.InvalidateAsync(cancellationToken);
 
         return _parser.Parse(promotion)!;
     }

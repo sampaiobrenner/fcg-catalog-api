@@ -3,6 +3,7 @@ using Fcg.Catalog.Application._Shared.Exceptions;
 using Fcg.Catalog.Application.Games;
 using Fcg.Catalog.Application.Games.CreateGame;
 using Fcg.Catalog.Domain.Games;
+using Fcg.Catalog.UnitTests._Fixtures;
 using Moq;
 
 namespace Fcg.Catalog.UnitTests.Application.Games.CreateGame;
@@ -11,8 +12,9 @@ public class CreateGameCommandHandlerTests
 {
     private readonly Mock<IGameRepository> _games = new();
     private readonly Mock<ICatalogDbContext> _context = new();
+    private readonly FakeCatalogCache _cache = new();
 
-    private CreateGameCommandHandler CreateSut() => new(_games.Object, _context.Object, new GameResponseParser());
+    private CreateGameCommandHandler CreateSut() => new(_games.Object, _context.Object, new GameResponseParser(), _cache);
 
     [Fact]
     public async Task Handle_DevePersistirJogo_QuandoTituloUnico()
@@ -26,6 +28,7 @@ public class CreateGameCommandHandlerTests
         response.Active.Should().BeTrue();
         _games.Verify(r => r.AddAsync(It.Is<Game>(game => game.Id() == response.Id), It.IsAny<CancellationToken>()), Times.Once);
         _context.Verify(c => c.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Invalidations.Should().Be(1);
     }
 
     [Fact]
