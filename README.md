@@ -5,6 +5,8 @@ Microsservico de **Catalogo** da plataforma **FIAP Cloud Games (FCG) - Fase 2**:
 - catalogo de jogos (CRUD de administrador, busca publica com preco promocional efetivo e GraphQL);
 - promocoes de desconto por conjunto de jogos (vale sempre o **maior desconto ativo**);
 - biblioteca do usuario (`library_items`);
+- avaliacoes de jogos (`game_reviews`, no **MongoDB**);
+- cache distribuido das leituras do catalogo no **Redis**;
 - inicio do fluxo de compra: registra o pedido `Pending`, publica `OrderPlacedEvent` e conclui (ou recusa) a compra ao consumir `PaymentProcessedEvent` da PaymentsAPI.
 
 O servico **apenas valida** o JWT emitido pela UsersAPI (nao emite token nem conhece senha). Os contratos de integracao (eventos, filas, JWT, convencoes) sao definidos no repositorio [`fcg-contracts`](https://github.com/sampaiobrenner/fcg-contracts) e a orquestracao (docker-compose e guia de Kubernetes) no [`fcg-orchestration`](https://github.com/sampaiobrenner/fcg-orchestration).
@@ -44,6 +46,8 @@ Autenticacao: `Authorization: Bearer <jwt>` emitido pela UsersAPI (claims `sub`,
 | `POST /api/v1/games` | `Administrator` | `201` + `Location`; `400`; `409` titulo duplicado |
 | `PUT /api/v1/games/{id}` | `Administrator` | `200`; `400`; `404` |
 | `DELETE /api/v1/games/{id}` | `Administrator` | `204` (desativa); `404` |
+| `POST /api/v1/games/{id}/reviews` | autenticado, com o jogo na biblioteca | `{rating, comment, tags}` -> `201`; `400`; `403` jogo fora da biblioteca; `404` |
+| `GET /api/v1/games/{id}/reviews` | anonimo | `200` `{gameId, averageRating, total, reviews}` (as 50 mais recentes) |
 | `GET /api/v1/promotions` | `Administrator` | `200` `[{id, name, discountPercent, startsAt, endsAt, active, gameIds}]` |
 | `POST /api/v1/promotions` | `Administrator` | `{name, discountPercent, startsAt, endsAt, gameIds}` -> `201`; `400`; `404` jogo inexistente |
 | `DELETE /api/v1/promotions/{id}` | `Administrator` | `204` (desativa); `404` |
@@ -61,9 +65,15 @@ Exemplo GraphQL:
 
 Banco `fcg_catalog`: tabelas `games`, `promotions`, `promotion_games`, `library_items` (unico `user_id, game_id`), `orders` (unico parcial `user_id, game_id WHERE status = 'Pending'`) e as tabelas de outbox/inbox do MassTransit. No startup sao aplicadas as migrations e o seed idempotente dos 4 jogos do monolito (The Witcher 3, Hades, Stardew Valley, Celeste), somente quando `games` esta vazia.
 
+## Cache e NoSQL
+
+**Redis (cache de consultas):** `GET /api/v1/games` e `GET /api/v1/games/{id}` usam `ICatalogCache` (`IDistributedCache`), com TTL de 60s. A chave inclui os filtros e a versao do catalogo; criar, alterar ou desativar jogo ou promocao troca a versao e invalida tudo. O TTL curto existe porque promocoes comecam e terminam por horario. O preco do pedido e sempre calculado a partir do PostgreSQL, nunca do cache.
+
+**MongoDB (avaliacoes):** a colecao `game_reviews` guarda documentos com `gameId`, `userId`, `userName`, `rating` (1 a 5), `comment`, `tags` e `createdAt`. So avalia quem tem o jogo na biblioteca, e uma nova avaliacao substitui a anterior do mesmo usuario.
+
 ## Stack
 
-.NET 10 · Minimal API · MediatR 12 · FluentValidation · EF Core 10 + PostgreSQL · Dapper (leituras do catalogo e da biblioteca) · HotChocolate (GraphQL) · MassTransit 8 + RabbitMQ (EF Core Outbox/Inbox) · JWT · Serilog · OpenAPI + Scalar · xUnit + Testcontainers.
+.NET 10 · Minimal API · MediatR 12 · FluentValidation · EF Core 10 + PostgreSQL · Dapper (leituras do catalogo e da biblioteca) · Redis (`IDistributedCache`) · MongoDB (`MongoDB.Driver`) · HotChocolate (GraphQL) · MassTransit 8 + RabbitMQ (EF Core Outbox/Inbox) · JWT · Serilog · prometheus-net · OpenAPI + Scalar · xUnit + Testcontainers.
 
 ## Arquitetura
 
@@ -112,7 +122,7 @@ WebApi/Games/CreateGame/CreateGameEndpoint.cs
 
 ## Executando localmente
 
-Pre-requisitos: .NET SDK 10 e PostgreSQL + RabbitMQ da infraestrutura do [`fcg-orchestration`](https://github.com/sampaiobrenner/fcg-orchestration) (`docker compose up -d`). O ambiente `Development` (`appsettings.Development.json`) ja aponta para `localhost` com usuario/senha `fcg` e a chave JWT de desenvolvimento.
+Pre-requisitos: .NET SDK 10 e PostgreSQL, RabbitMQ, Redis e MongoDB da infraestrutura do [`fcg-orchestration`](https://github.com/sampaiobrenner/fcg-orchestration) (`docker compose up -d`). O ambiente `Development` (`appsettings.Development.json`) ja aponta para `localhost` com usuario/senha `fcg` e a chave JWT de desenvolvimento.
 
 ```bash
 dotnet run --project src/Fcg.Catalog.WebApi
@@ -122,6 +132,7 @@ dotnet run --project src/Fcg.Catalog.WebApi
 - Documentacao (Scalar): http://localhost:5102/scalar/v1
 - GraphQL (Nitro): http://localhost:5102/graphql
 - Health: `/health/live` (processo) e `/health/ready` (PostgreSQL + bus)
+- Metricas (Prometheus): `/metrics` - latencia (`http_request_duration_seconds`) e contagem por status code (`http_requests_received_total`)
 
 Para testar sem a UsersAPI, gere um token com a mesma chave/issuer/audience (ver `test/Fcg.Catalog.IntegrationTests/_Fixtures/TestJwtFactory.cs`), com `role` `Administrator` para os endpoints de administracao.
 
@@ -139,7 +150,7 @@ dotnet test
 ```
 
 - `Fcg.Catalog.UnitTests`: dominio (`Money`, `Game`, `Promotion`, `PricingService`, `Order`), handlers (Moq / EF Core InMemory), consumer e conversores.
-- `Fcg.Catalog.IntegrationTests`: sobe um PostgreSQL real via **Testcontainers** (requer Docker), aplica migrations e seed e troca o RabbitMQ pelo `ITestHarness` do MassTransit. Cobre busca com promocao, autorizacao, pedidos (202/404/409), publicacao do `OrderPlacedEvent`, consumer `Approved`/`Rejected`/duplicado e o payload JSON contra os samples do `fcg-contracts`.
+- `Fcg.Catalog.IntegrationTests`: sobe PostgreSQL, Redis e MongoDB reais via **Testcontainers** (requer Docker), aplica migrations e seed e troca o RabbitMQ pelo `ITestHarness` do MassTransit. Cobre busca com promocao, autorizacao, pedidos (202/404/409), publicacao do `OrderPlacedEvent`, consumer `Approved`/`Rejected`/duplicado e o payload JSON contra os samples do `fcg-contracts`.
 
 ## CI/CD
 
@@ -157,6 +168,7 @@ Workflow unico [`ci.yml`](.github/workflows/ci.yml):
 docker build -t ghcr.io/sampaiobrenner/fcg-catalog-api:latest .
 docker run --rm -p 5102:8080 \
   -e ConnectionStrings__Default="Host=host.docker.internal;Port=5432;Database=fcg_catalog;Username=fcg;Password=fcg" \
+  -e ConnectionStrings__Redis=host.docker.internal:6379 -e ConnectionStrings__Mongo=mongodb://host.docker.internal:27017/fcg_catalog \
   -e RabbitMq__Host=host.docker.internal -e RabbitMq__Username=fcg -e RabbitMq__Password=fcg \
   -e Jwt__Key=fcg-dev-only-signing-key-change-me-0123456789 \
   ghcr.io/sampaiobrenner/fcg-catalog-api:latest
@@ -192,6 +204,8 @@ As migrations rodam no startup (`Database__ApplyMigrationsOnStartup=true`; o EF 
 | `ASPNETCORE_ENVIRONMENT` | ConfigMap | Ambiente | `Production` |
 | `ASPNETCORE_HTTP_PORTS` | Dockerfile | Porta HTTP | `8080` |
 | `ConnectionStrings__Default` | Secret | Conexao PostgreSQL | `Host=postgres;Port=5432;Database=fcg_catalog;Username=fcg;Password=***` |
+| `ConnectionStrings__Redis` | Secret | Conexao Redis | `redis:6379` |
+| `ConnectionStrings__Mongo` | Secret | Conexao MongoDB (com o database) | `mongodb://mongo:27017/fcg_catalog` |
 | `Database__ApplyMigrationsOnStartup` | ConfigMap | Aplica migrations e o seed dos jogos no startup | `true` |
 | `RabbitMq__Host` | ConfigMap | Host do RabbitMQ | `rabbitmq` |
 | `RabbitMq__VirtualHost` | ConfigMap | Virtual host | `/` |

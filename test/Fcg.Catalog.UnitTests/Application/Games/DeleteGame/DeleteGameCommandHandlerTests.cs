@@ -11,8 +11,9 @@ public class DeleteGameCommandHandlerTests
 {
     private readonly Mock<IGameRepository> _games = new();
     private readonly Mock<ICatalogDbContext> _context = new();
+    private readonly FakeCatalogCache _cache = new();
 
-    private DeleteGameCommandHandler CreateSut() => new(_games.Object, _context.Object);
+    private DeleteGameCommandHandler CreateSut() => new(_games.Object, _context.Object, _cache);
 
     [Fact]
     public async Task Handle_DeveDesativarJogo_QuandoExiste()
@@ -24,6 +25,7 @@ public class DeleteGameCommandHandlerTests
 
         game.Active.Should().BeFalse();
         _context.Verify(c => c.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Invalidations.Should().Be(1);
     }
 
     [Fact]

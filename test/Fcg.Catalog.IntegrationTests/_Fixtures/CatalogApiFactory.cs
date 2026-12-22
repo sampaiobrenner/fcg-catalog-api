@@ -7,12 +7,14 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Testcontainers.MongoDb;
 using Testcontainers.PostgreSql;
+using Testcontainers.Redis;
 
 namespace Fcg.Catalog.IntegrationTests._Fixtures;
 
 /// <summary>
-/// Sobe um PostgreSQL real (Testcontainers), aplica as migrations e o seed no startup da API e troca
+/// Sobe PostgreSQL, Redis e MongoDB reais (Testcontainers), aplica as migrations e o seed no startup da API e troca
 /// o RabbitMQ pelo test harness em memoria do MassTransit (outbox/inbox continuam no Postgres).
 /// </summary>
 public sealed class CatalogApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -23,11 +25,15 @@ public sealed class CatalogApiFactory : WebApplicationFactory<Program>, IAsyncLi
         .WithPassword("fcg")
         .Build();
 
+    private readonly RedisContainer _redis = new RedisBuilder("redis:8-alpine").Build();
+
+    private readonly MongoDbContainer _mongo = new MongoDbBuilder("mongo:8").Build();
+
     public ITestHarness Harness => Services.GetTestHarness();
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync(), _mongo.StartAsync());
         _ = Server; // forca o startup (migrations + seed) antes do primeiro teste
     }
 
@@ -35,6 +41,8 @@ public sealed class CatalogApiFactory : WebApplicationFactory<Program>, IAsyncLi
     {
         await DisposeAsync();
         await _postgres.DisposeAsync();
+        await _redis.DisposeAsync();
+        await _mongo.DisposeAsync();
     }
 
     public HttpClient CreateAnonymousClient() => CreateClient();
@@ -66,6 +74,8 @@ public sealed class CatalogApiFactory : WebApplicationFactory<Program>, IAsyncLi
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Default", _postgres.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Redis", _redis.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Mongo", _mongo.GetConnectionString());
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
         builder.UseSetting("Jwt:Key", TestJwtFactory.SigningKey);
         builder.UseSetting("Jwt:Issuer", TestJwtFactory.Issuer);

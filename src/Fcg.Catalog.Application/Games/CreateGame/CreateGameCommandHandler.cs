@@ -1,3 +1,4 @@
+using Fcg.Catalog.Application._Shared.Caching;
 using Fcg.Catalog.Application._Shared.Contexts;
 using Fcg.Catalog.Application._Shared.Exceptions;
 using Fcg.Catalog.Application._Shared.Parsers;
@@ -13,12 +14,14 @@ internal sealed class CreateGameCommandHandler : IRequestHandler<CreateGameComma
     private readonly IGameRepository _games;
     private readonly ICatalogDbContext _context;
     private readonly IParser<Game, GameResponse> _parser;
+    private readonly ICatalogCache _cache;
 
-    public CreateGameCommandHandler(IGameRepository games, ICatalogDbContext context, IParser<Game, GameResponse> parser)
+    public CreateGameCommandHandler(IGameRepository games, ICatalogDbContext context, IParser<Game, GameResponse> parser, ICatalogCache cache)
     {
         _games = games;
         _context = context;
         _parser = parser;
+        _cache = cache;
     }
 
     public async Task<GameResponse> Handle(CreateGameCommand request, CancellationToken cancellationToken)
@@ -32,6 +35,7 @@ internal sealed class CreateGameCommandHandler : IRequestHandler<CreateGameComma
 
         await _games.AddAsync(game, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+        await _cache.InvalidateAsync(cancellationToken);
 
         return _parser.Parse(game)!;
     }

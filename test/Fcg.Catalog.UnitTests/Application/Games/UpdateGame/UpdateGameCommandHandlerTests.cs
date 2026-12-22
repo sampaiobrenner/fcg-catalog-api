@@ -12,8 +12,9 @@ public class UpdateGameCommandHandlerTests
 {
     private readonly Mock<IGameRepository> _games = new();
     private readonly Mock<ICatalogDbContext> _context = new();
+    private readonly FakeCatalogCache _cache = new();
 
-    private UpdateGameCommandHandler CreateSut() => new(_games.Object, _context.Object, new GameResponseParser());
+    private UpdateGameCommandHandler CreateSut() => new(_games.Object, _context.Object, new GameResponseParser(), _cache);
 
     [Fact]
     public async Task Handle_DeveAtualizarJogo_QuandoExiste()
@@ -29,6 +30,7 @@ public class UpdateGameCommandHandlerTests
         response.Price.Should().Be(39.90m);
         game.PersistenceModel.Title.Should().Be("Portal 2");
         _context.Verify(c => c.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cache.Invalidations.Should().Be(1);
     }
 
     [Fact]

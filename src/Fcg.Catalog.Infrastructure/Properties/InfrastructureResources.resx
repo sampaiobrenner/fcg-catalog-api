@@ -15,4 +15,10 @@
   <data name="ConnectionStringAusente" xml:space="preserve">
     <value>A connection string 'Default' não foi configurada (variável ConnectionStrings__Default).</value>
   </data>
+  <data name="ConnectionStringRedisAusente" xml:space="preserve">
+    <value>A connection string 'Redis' não foi configurada (variável ConnectionStrings__Redis).</value>
+  </data>
+  <data name="ConnectionStringMongoAusente" xml:space="preserve">
+    <value>A connection string 'Mongo' não foi configurada (variável ConnectionStrings__Mongo).</value>
+  </data>
 </root>

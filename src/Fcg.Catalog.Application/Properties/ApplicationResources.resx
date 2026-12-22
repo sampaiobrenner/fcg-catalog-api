@@ -45,4 +45,7 @@
   <data name="PedidoEmAndamento" xml:space="preserve">
     <value>Já existe um pedido em andamento para este jogo.</value>
   </data>
+  <data name="JogoForaDaBiblioteca" xml:space="preserve">
+    <value>Só é possível avaliar jogos da sua biblioteca.</value>
+  </data>
 </root>
